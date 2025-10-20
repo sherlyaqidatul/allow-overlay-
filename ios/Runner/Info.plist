@@ -45,5 +45,18 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+		<string>processing</string>
+	</array>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>App needs location to track app usage patterns</string>
+
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>App needs location for usage tracking</string>
+	<key>UIApplicationExitsOnSuspend</key>
+	<false/>
+
 </dict>
 </plist>

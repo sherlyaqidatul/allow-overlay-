@@ -8,17 +8,32 @@ final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  //Inisialisasi Notifikasi untuk Android
+  //Android Initialization
   const AndroidInitializationSettings initializationSettingsAndroid =
       AndroidInitializationSettings('@mipmap/ic_launcher');
 
-  //Inisialisasi Notifikasi Global
-  const InitializationSettings initializationSettings = InitializationSettings(
+  //iOS Initialization (pakai versi baru, tanpa onDidReceiveLocalNotification)
+  final DarwinInitializationSettings initializationSettingsIOS =
+      DarwinInitializationSettings(
+        requestAlertPermission: true,
+        requestBadgePermission: true,
+        requestSoundPermission: true,
+      );
+
+  //Gabungkan Android + iOS
+  final InitializationSettings initializationSettings = InitializationSettings(
     android: initializationSettingsAndroid,
+    iOS: initializationSettingsIOS,
   );
 
   //Inisialisasi Plugin
-  await flutterLocalNotificationsPlugin.initialize(initializationSettings);
+  await flutterLocalNotificationsPlugin.initialize(
+    initializationSettings,
+    // kalau mau handle event ketika notifikasi di-tap
+    onDidReceiveNotificationResponse: (NotificationResponse response) async {
+      debugPrint("Notification tapped: ${response.payload}");
+    },
+  );
 
   runApp(const MyApp());
 }

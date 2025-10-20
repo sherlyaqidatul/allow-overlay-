@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'package:android_intent_plus/android_intent.dart';
+import 'package:app_settings/app_settings.dart';
 import 'package:bg_servis/services/app_monitoring.dart';
 import 'package:bg_servis/services/app_session.dart';
 import 'package:bg_servis/utils/icon.dart';
@@ -18,7 +20,6 @@ class AppLoggerScreen extends StatefulWidget {
 }
 
 class _AppLoggerScreenState extends State<AppLoggerScreen> {
-  //State & Variabel
   List<AppSessionLog> _sessions = [];
   bool _isLoading = true;
   bool _permissionGranted = false;
@@ -31,23 +32,38 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
     _checkPermissions();
   }
 
-  //check premissions
   Future<void> _checkPermissions() async {
     setState(() => _isLoading = true);
 
-    _permissionGranted = await UsageStats.checkUsagePermission() ?? false;
-
-    if (_permissionGranted) {
-      await AppMonitoringService.initializeService();
-      final service = FlutterBackgroundService();
-      service.startService();
-      await _loadSessions();
+    if (Platform.isAndroid) {
+      _permissionGranted = await UsageStats.checkUsagePermission() ?? false;
+      if (_permissionGranted) {
+        await AppMonitoringService.initializeService();
+        final service = FlutterBackgroundService();
+        service.startService();
+        await _loadSessions();
+      }
+    } else if (Platform.isIOS) {
+      _permissionGranted = true;
     }
 
     setState(() => _isLoading = false);
   }
 
-  //load session dari databasee
+  Future<void> _openUsageSettings() async {
+    if (Platform.isAndroid) {
+      const intent = AndroidIntent(
+        action: 'android.settings.USAGE_ACCESS_SETTINGS',
+      );
+      await intent.launch();
+    } else if (Platform.isIOS) {
+      await AppSettings.openAppSettings();
+    }
+    await Future.delayed(const Duration(seconds: 2));
+    _checkPermissions();
+  }
+
+  // load session dari database
   Future<void> _loadSessions() async {
     try {
       List<AppSessionLog> sessions;
@@ -71,13 +87,13 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
           }
         }
       }
-
       setState(() => _sessions = sessions);
     } catch (e) {
       print('Error loading sessions: $e');
     }
   }
 
+  // Format dan UI lain tetap sama
   String _formatTime(DateTime time) => DateFormat('HH:mm').format(time);
 
   String _formatDate(DateTime time) {
@@ -139,11 +155,11 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return Scaffold(
+      return const Scaffold(
         body: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
-            children: const [
+            children: [
               CircularProgressIndicator(),
               SizedBox(height: 16),
               Text('Memeriksa permission...'),
@@ -160,146 +176,124 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
     Map<String, List<AppSessionLog>> groupedSessions = {};
     for (var session in _sessions) {
       String dateKey = _formatDate(session.openTime);
-      if (!groupedSessions.containsKey(dateKey)) {
-        groupedSessions[dateKey] = [];
-      }
-      groupedSessions[dateKey]!.add(session);
+      groupedSessions.putIfAbsent(dateKey, () => []).add(session);
     }
 
     return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Colors.blue.shade50, Colors.purple.shade50],
-          ),
-        ),
-        child: SafeArea(
-          child: Column(
-            children: [
-              _buildHeader(),
-              const SizedBox(height: 16),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Row(
-                  children: [
-                    _buildFilterChip('Hari Ini', 'today'),
-                    const SizedBox(width: 8),
-                    _buildFilterChip('Semua', 'all'),
-                  ],
-                ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            _buildHeader(),
+            const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                children: [
+                  _buildFilterChip('Hari Ini', 'today'),
+                  const SizedBox(width: 8),
+                  _buildFilterChip('Semua', 'all'),
+                ],
               ),
-              const SizedBox(height: 16),
-              Expanded(
-                child: _sessions.isEmpty
-                    ? _buildEmptyState()
-                    : ListView.builder(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        itemCount: groupedSessions.length,
-                        itemBuilder: (context, groupIndex) {
-                          String dateKey = groupedSessions.keys.elementAt(
-                            groupIndex,
-                          );
-                          List<AppSessionLog> sessions =
-                              groupedSessions[dateKey]!;
-                          return _buildSessionGroup(dateKey, sessions);
-                        },
-                      ),
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 16),
+            Expanded(
+              child: _sessions.isEmpty
+                  ? _buildEmptyState()
+                  : ListView.builder(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      itemCount: groupedSessions.length,
+                      itemBuilder: (context, groupIndex) {
+                        String dateKey = groupedSessions.keys.elementAt(
+                          groupIndex,
+                        );
+                        List<AppSessionLog> sessions =
+                            groupedSessions[dateKey]!;
+                        return _buildSessionGroup(dateKey, sessions);
+                      },
+                    ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildHeader() {
-    return Padding(
-      padding: const EdgeInsets.all(20.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: const [
-              Text(
-                '📱 App Activity',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 4),
-              Text('log', style: TextStyle(color: Colors.grey, fontSize: 14)),
-            ],
-          ),
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _loadSessions,
-            iconSize: 28,
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildHeader() => Padding(
+    padding: const EdgeInsets.all(20.0),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '📱 App Activity',
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+            ),
+            SizedBox(height: 4),
+            Text('Log', style: TextStyle(color: Colors.grey, fontSize: 14)),
+          ],
+        ),
+        IconButton(
+          icon: const Icon(Icons.refresh),
+          onPressed: _loadSessions,
+          iconSize: 28,
+        ),
+      ],
+    ),
+  );
 
+  //Tampilan layar izin iOS/Android
   Widget _buildPermissionScreen() {
     return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Colors.blue.shade50, Colors.purple.shade50],
-          ),
-        ),
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24.0),
-            child: Card(
-              elevation: 8,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(32.0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.lock_outline,
-                      size: 80,
-                      color: Colors.blue.shade400,
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24.0),
+          child: Card(
+            elevation: 8,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(32.0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.lock_outline,
+                    size: 80,
+                    color: Colors.blue.shade400,
+                  ),
+                  const SizedBox(height: 24),
+                  Text(
+                    Platform.isIOS ? 'Permission Required' : 'Izin Diperlukan',
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
                     ),
-                    const SizedBox(height: 24),
-                    const Text(
-                      'Izin Diperlukan',
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    Platform.isIOS
+                        ? 'Aplikasi perlu izin tertentu. Silakan aktifkan di Settings > App Permissions.'
+                        : 'Aplikasi perlu akses Usage Stats untuk mencatat aplikasi yang Anda buka.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 16),
+                  ),
+                  const SizedBox(height: 32),
+                  ElevatedButton.icon(
+                    onPressed: _openUsageSettings,
+                    icon: const Icon(Icons.settings),
+                    label: const Text('Buka Settings'),
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 32,
+                        vertical: 16,
                       ),
+                      textStyle: const TextStyle(fontSize: 16),
                     ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Aplikasi perlu akses Usage Stats untuk mencatat aplikasi yang Anda buka.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 16),
-                    ),
-                    const SizedBox(height: 32),
-                    ElevatedButton.icon(
-                      onPressed: () async {
-                        await _openUsageSettings();
-                      },
-                      icon: const Icon(Icons.settings),
-                      label: const Text('Buka Settings'),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 32,
-                          vertical: 16,
-                        ),
-                        textStyle: const TextStyle(fontSize: 16),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -308,21 +302,13 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
     );
   }
 
-  Future<void> _openUsageSettings() async {
-    const intent = AndroidIntent(
-      action: 'android.settings.USAGE_ACCESS_SETTINGS',
-    );
-    await intent.launch();
-    await Future.delayed(const Duration(seconds: 2));
-    _checkPermissions();
-  }
-
   Widget _buildEmptyState() {
+    final isIOS = Platform.isIOS;
+
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.inbox_outlined, size: 80, color: Colors.grey.shade400),
           const SizedBox(height: 16),
           Text(
             'Belum ada aktivitas tercatat',
@@ -330,105 +316,124 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Tunggu beberapa saat...',
+            isIOS
+                ? 'Untuk iOS, pastikan izin aplikasi telah diberikan.'
+                : 'Tunggu beberapa saat...',
             style: TextStyle(color: Colors.grey.shade500),
           ),
+          if (isIOS) ...[
+            const SizedBox(height: 12),
+            ElevatedButton.icon(
+              onPressed: () {
+                AppSettings.openAppSettings();
+              },
+              icon: const Icon(Icons.settings),
+              label: const Text('Buka Pengaturan'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.blue,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildSessionGroup(String dateKey, List<AppSessionLog> sessions) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Text(
-            dateKey,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: Colors.grey,
-            ),
+  Widget _buildSessionGroup(
+    String dateKey,
+    List<AppSessionLog> sessions,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Text(
+          dateKey,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: Colors.grey,
           ),
         ),
-        ...sessions.map((session) {
-          int index = _sessions.indexOf(session);
-          return Card(
-            margin: const EdgeInsets.only(bottom: 12),
-            elevation: 2,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(15),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Row(
-                children: [
-                  buildAppIcon(
-                    _appCache[session.packageName],
-                    _getAppColor(index),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _appCache[session.packageName]?.name ??
-                              session.appName,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+      ),
+      ...sessions.map((session) {
+        int index = _sessions.indexOf(session);
+        return Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          elevation: 2,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: Row(
+              children: [
+                buildAppIcon(
+                  _appCache[session.packageName],
+                  _getAppColor(index),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _appCache[session.packageName]?.name ?? session.appName,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
                         ),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.access_time,
-                              size: 14,
-                              color: Colors.grey.shade600,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '${_formatTime(session.openTime)} - ${session.closeTime != null ? _formatTime(session.closeTime!) : "..."}',
-                              style: TextStyle(
-                                color: Colors.grey.shade600,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _getAppColor(index).withAlpha((255 * 0.1).round()),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      '${session.durationMinutes} min',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: _getAppColor(index),
-                        fontSize: 14,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.access_time,
+                            size: 14,
+                            color: Colors.grey.shade600,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${_formatTime(session.openTime)} - ${session.closeTime != null ? _formatTime(session.closeTime!) : "..."}',
+                            style: TextStyle(
+                              color: Colors.grey.shade600,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _getAppColor(index).withAlpha((255 * 0.1).round()),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    '${session.durationMinutes} min',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: _getAppColor(index),
+                      fontSize: 14,
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          );
-        }).toList(),
-      ],
-    );
-  }
+          ),
+        );
+      }).toList(),
+    ],
+  );
 }

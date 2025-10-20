@@ -44,6 +44,9 @@ dependencies:
   flutter_device_apps: ^0.3.1
   installed_apps: ^1.4.0
   version: "2.0.0"
+  path: ^1.9.1
+  app_usage: ^4.0.1
+  app_settings: ^5.1.1
 
 dev_dependencies:
   flutter_test:
