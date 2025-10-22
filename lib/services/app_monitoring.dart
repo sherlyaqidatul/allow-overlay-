@@ -3,6 +3,7 @@ import 'package:bg_servis/services/app_session.dart' show AppSessionDatabase;
 import 'package:flutter/material.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'package:installed_apps/app_info.dart';
 import 'package:usage_stats/usage_stats.dart';
 import '../models/app_session_log.dart';
@@ -16,6 +17,8 @@ final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
 @pragma('vm:entry-point')
 class AppMonitoringService {
   static Map<String, DateTime> _lastSeen = {};
+  static String? _currentApp;
+  static DateTime? _currentAppStartTime;
 
   //Setup notif dr android
   static Future<void> setupNotificationChannel() async {
@@ -34,10 +37,28 @@ class AppMonitoringService {
         ?.createNotificationChannel(channel);
   }
 
+  //Check overlay permission
+  static Future<bool> checkOverlayPermission() async {
+    return await FlutterOverlayWindow.isPermissionGranted();
+  }
+
+  //Request overlay permission
+  static Future<bool> requestOverlayPermission() async {
+    final result = await FlutterOverlayWindow.requestPermission();
+    return result ?? false;
+  }
+
   //Inisialisasi Service Background
   static Future<void> initializeService() async {
     final service = FlutterBackgroundService();
     await setupNotificationChannel();
+
+    // Check overlay permission
+    bool hasPermission = await checkOverlayPermission();
+    if (!hasPermission) {
+      print('⚠️ Overlay permission not granted');
+    }
+
     await service.configure(
       androidConfiguration: AndroidConfiguration(
         onStart: onStart,
@@ -63,9 +84,10 @@ class AppMonitoringService {
     WidgetsFlutterBinding.ensureInitialized();
     await setupNotificationChannel();
 
-    //Setiap 5 detik → cek aplikasi yang sedang digunakan (checkAppUsage).
-    Timer.periodic(const Duration(seconds: 5), (timer) async {
+    //Setiap 2 detik → cek aplikasi yang sedang digunakan (checkAppUsage).
+    Timer.periodic(const Duration(seconds: 2), (timer) async {
       await checkAppUsage();
+      await checkCurrentRunningApp();
     });
 
     //Setiap 24 jam → hapus data lama (cleanOldData) dari database.
@@ -78,7 +100,75 @@ class AppMonitoringService {
   @pragma('vm:entry-point')
   static bool onIosBackground(ServiceInstance service) => true;
 
-  //Check saat menggunakan aplikasi
+  //Check aplikasi yang sedang berjalan di foreground
+  static Future<void> checkCurrentRunningApp() async {
+    try {
+      DateTime now = DateTime.now();
+      DateTime fiveSecondsAgo = now.subtract(const Duration(seconds: 5));
+
+      List<UsageInfo> usageStats = await UsageStats.queryUsageStats(
+        fiveSecondsAgo,
+        now,
+      );
+
+      if (usageStats.isEmpty) return;
+
+      // Sort by last time used
+      usageStats.sort((a, b) {
+        int aTime = int.tryParse(a.lastTimeUsed ?? '0') ?? 0;
+        int bTime = int.tryParse(b.lastTimeUsed ?? '0') ?? 0;
+        return bTime.compareTo(aTime);
+      });
+
+      UsageInfo? mostRecentApp = usageStats.first;
+      String? currentPackage = mostRecentApp.packageName;
+
+      if (currentPackage == null || currentPackage == 'unknown') return;
+
+      // Jika aplikasi berbeda dari yang sebelumnya
+      if (_currentApp != currentPackage) {
+        // Simpan session aplikasi sebelumnya
+        if (_currentApp != null && _currentAppStartTime != null) {
+          await _saveCurrentSession(now);
+        }
+
+        // Mulai session baru
+        _currentApp = currentPackage;
+        _currentAppStartTime = now;
+
+        String appName = await _getAppName(currentPackage);
+        print('📱 Switched to: $appName');
+      }
+    } catch (e) {
+      print('Error checking current running app: $e');
+    }
+  }
+
+  //Simpan session saat ini
+  static Future<void> _saveCurrentSession(DateTime endTime) async {
+    if (_currentApp == null || _currentAppStartTime == null) return;
+
+    try {
+      int duration = endTime.difference(_currentAppStartTime!).inMinutes;
+      if (duration <= 0) return; // Minimal 1 menit
+
+      String appName = await _getAppName(_currentApp!);
+      final session = AppSessionLog(
+        packageName: _currentApp!,
+        appName: appName,
+        openTime: _currentAppStartTime!,
+        closeTime: endTime,
+        durationMinutes: duration,
+      );
+
+      await AppSessionDatabase.instance.insertSession(session);
+      print('✅ Saved session: $appName ($duration min)');
+    } catch (e) {
+      print('Error saving current session: $e');
+    }
+  }
+
+  //Check saat menggunakan aplikasi (metode lama - sebagai backup)
   static Future<void> checkAppUsage() async {
     try {
       DateTime now = DateTime.now();

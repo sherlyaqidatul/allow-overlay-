@@ -12,7 +12,6 @@ void main() async {
   const AndroidInitializationSettings initializationSettingsAndroid =
       AndroidInitializationSettings('@mipmap/ic_launcher');
 
-  //iOS Initialization (pakai versi baru, tanpa onDidReceiveLocalNotification)
   final DarwinInitializationSettings initializationSettingsIOS =
       DarwinInitializationSettings(
         requestAlertPermission: true,

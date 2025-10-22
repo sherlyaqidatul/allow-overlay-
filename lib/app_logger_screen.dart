@@ -23,6 +23,7 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
   List<AppSessionLog> _sessions = [];
   bool _isLoading = true;
   bool _permissionGranted = false;
+  bool _overlayPermissionGranted = false;
   String _selectedFilter = 'today';
   final Map<String, AppInfo?> _appCache = {};
 
@@ -37,7 +38,10 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
 
     if (Platform.isAndroid) {
       _permissionGranted = await UsageStats.checkUsagePermission() ?? false;
-      if (_permissionGranted) {
+      _overlayPermissionGranted =
+          await AppMonitoringService.checkOverlayPermission();
+
+      if (_permissionGranted && _overlayPermissionGranted) {
         await AppMonitoringService.initializeService();
         final service = FlutterBackgroundService();
         service.startService();
@@ -45,6 +49,7 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
       }
     } else if (Platform.isIOS) {
       _permissionGranted = true;
+      _overlayPermissionGranted = true;
     }
 
     setState(() => _isLoading = false);
@@ -63,6 +68,16 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
     _checkPermissions();
   }
 
+  Future<void> _requestOverlayPermission() async {
+    if (Platform.isAndroid) {
+      bool? granted = await AppMonitoringService.requestOverlayPermission();
+      setState(() => _overlayPermissionGranted = granted);
+      if (granted) {
+        _checkPermissions();
+      }
+    }
+  }
+
   // load session dari database
   Future<void> _loadSessions() async {
     try {
@@ -73,6 +88,7 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
         sessions = await AppSessionDatabase.instance.getAllSessions(limit: 100);
       }
 
+      // Cache app info
       for (var session in sessions) {
         if (!_appCache.containsKey(session.packageName)) {
           try {
@@ -87,13 +103,38 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
           }
         }
       }
-      setState(() => _sessions = sessions);
+
+      // 🔥 Gabungkan durasi berdasarkan packageName
+      final Map<String, AppSessionLog> grouped = {};
+      for (var session in sessions) {
+        if (grouped.containsKey(session.packageName)) {
+          final existing = grouped[session.packageName]!;
+          grouped[session.packageName] = AppSessionLog(
+            id: existing.id,
+            packageName: existing.packageName,
+            appName: existing.appName,
+            openTime: existing.openTime,
+            closeTime: session.closeTime ?? existing.closeTime,
+            durationMinutes: existing.durationMinutes + session.durationMinutes,
+          );
+        } else {
+          grouped[session.packageName] = AppSessionLog(
+            id: session.id,
+            packageName: session.packageName,
+            appName: session.appName,
+            openTime: session.openTime,
+            closeTime: session.closeTime,
+            durationMinutes: session.durationMinutes,
+          );
+        }
+      }
+
+      setState(() => _sessions = grouped.values.toList());
     } catch (e) {
       print('Error loading sessions: $e');
     }
   }
 
-  // Format dan UI lain tetap sama
   String _formatTime(DateTime time) => DateFormat('HH:mm').format(time);
 
   String _formatDate(DateTime time) {
@@ -169,10 +210,19 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
       );
     }
 
-    if (!_permissionGranted) {
+    if (!_permissionGranted || !_overlayPermissionGranted) {
       return _buildPermissionScreen();
     }
 
+    // Hitung total durasi dan jumlah aplikasi unik
+    int totalMinutes = 0;
+    Set<String> uniqueApps = {};
+    for (var s in _sessions) {
+      totalMinutes += s.durationMinutes;
+      uniqueApps.add(s.appName);
+    }
+
+    // Kelompokkan data berdasarkan tanggal
     Map<String, List<AppSessionLog>> groupedSessions = {};
     for (var session in _sessions) {
       String dateKey = _formatDate(session.openTime);
@@ -185,6 +235,8 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
           children: [
             _buildHeader(),
             const SizedBox(height: 16),
+
+            // Filter Chips
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Row(
@@ -195,20 +247,113 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
                 ],
               ),
             ),
+
             const SizedBox(height: 16),
+
+            //Total waktu & jumlah aplikasi
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.08),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Total Waktu Hari Ini',
+                      style: TextStyle(color: Colors.grey, fontSize: 14),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '$totalMinutes menit',
+                      style: const TextStyle(
+                        color: Colors.blueAccent,
+                        fontSize: 28,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      '${uniqueApps.length} aplikasi digunakan',
+                      style: const TextStyle(color: Colors.grey, fontSize: 14),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 16),
+
+            //List aktivitas
             Expanded(
               child: _sessions.isEmpty
                   ? _buildEmptyState()
                   : ListView.builder(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
-                      itemCount: groupedSessions.length,
-                      itemBuilder: (context, groupIndex) {
-                        String dateKey = groupedSessions.keys.elementAt(
-                          groupIndex,
+                      itemCount: _sessions.length,
+                      itemBuilder: (context, index) {
+                        final session = _sessions[index];
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          elevation: 2,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(15),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16.0),
+                            child: Row(
+                              children: [
+                                buildAppIcon(
+                                  _appCache[session.packageName],
+                                  _getAppColor(index),
+                                ),
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: Text(
+                                    _appCache[session.packageName]?.name ??
+                                        session.appName,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 16,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: _getAppColor(
+                                      index,
+                                    ).withAlpha((255 * 0.1).round()),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Text(
+                                    '${session.durationMinutes} min',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: _getAppColor(index),
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         );
-                        List<AppSessionLog> sessions =
-                            groupedSessions[dateKey]!;
-                        return _buildSessionGroup(dateKey, sessions);
                       },
                     ),
             ),
@@ -273,26 +418,49 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Text(
-                    Platform.isIOS
-                        ? 'Aplikasi perlu izin tertentu. Silakan aktifkan di Settings > App Permissions.'
-                        : 'Aplikasi perlu akses Usage Stats untuk mencatat aplikasi yang Anda buka.',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 16),
-                  ),
-                  const SizedBox(height: 32),
-                  ElevatedButton.icon(
-                    onPressed: _openUsageSettings,
-                    icon: const Icon(Icons.settings),
-                    label: const Text('Buka Settings'),
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 32,
-                        vertical: 16,
-                      ),
-                      textStyle: const TextStyle(fontSize: 16),
+                  if (!_permissionGranted) ...[
+                    Text(
+                      Platform.isIOS
+                          ? 'Aplikasi perlu izin tertentu. Silakan aktifkan di Settings > App Permissions.'
+                          : 'Aplikasi perlu akses Usage Stats untuk mencatat aplikasi yang Anda buka.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 16),
                     ),
-                  ),
+                    const SizedBox(height: 16),
+                    ElevatedButton.icon(
+                      onPressed: _openUsageSettings,
+                      icon: const Icon(Icons.settings),
+                      label: const Text('Buka Usage Settings'),
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 32,
+                          vertical: 16,
+                        ),
+                        textStyle: const TextStyle(fontSize: 16),
+                      ),
+                    ),
+                  ],
+                  if (_permissionGranted && !_overlayPermissionGranted) ...[
+                    Text(
+                      'Aplikasi perlu izin "Display over other apps" untuk mendeteksi aplikasi yang berjalan di background secara real-time.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 16),
+                    ),
+                    const SizedBox(height: 16),
+                    ElevatedButton.icon(
+                      onPressed: _requestOverlayPermission,
+                      icon: const Icon(Icons.layers),
+                      label: const Text('Aktifkan Overlay Permission'),
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 32,
+                          vertical: 16,
+                        ),
+                        textStyle: const TextStyle(fontSize: 16),
+                        backgroundColor: Colors.orange,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
