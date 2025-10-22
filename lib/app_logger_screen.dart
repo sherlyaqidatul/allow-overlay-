@@ -88,7 +88,8 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
         sessions = await AppSessionDatabase.instance.getAllSessions(limit: 100);
       }
 
-      // Cache app info
+      // Cache app info & hitung total durasi per aplikasi
+      final Map<String, AppSessionLog> appMap = {};
       for (var session in sessions) {
         if (!_appCache.containsKey(session.packageName)) {
           try {
@@ -99,37 +100,27 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
             _appCache[session.packageName] = app;
           } catch (e) {
             _appCache[session.packageName] = null;
-            print('Failed to get app info for ${session.packageName}: $e');
           }
         }
-      }
 
-      // 🔥 Gabungkan durasi berdasarkan packageName
-      final Map<String, AppSessionLog> grouped = {};
-      for (var session in sessions) {
-        if (grouped.containsKey(session.packageName)) {
-          final existing = grouped[session.packageName]!;
-          grouped[session.packageName] = AppSessionLog(
-            id: existing.id,
-            packageName: existing.packageName,
-            appName: existing.appName,
-            openTime: existing.openTime,
-            closeTime: session.closeTime ?? existing.closeTime,
-            durationMinutes: existing.durationMinutes + session.durationMinutes,
-          );
-        } else {
-          grouped[session.packageName] = AppSessionLog(
+        if (appMap.containsKey(session.packageName)) {
+          appMap[session.packageName] = AppSessionLog(
             id: session.id,
             packageName: session.packageName,
             appName: session.appName,
-            openTime: session.openTime,
-            closeTime: session.closeTime,
-            durationMinutes: session.durationMinutes,
+            openTime: appMap[session.packageName]!.openTime,
+            closeTime:
+                session.closeTime ?? appMap[session.packageName]!.closeTime,
+            durationMinutes:
+                appMap[session.packageName]!.durationMinutes +
+                session.durationMinutes,
           );
+        } else {
+          appMap[session.packageName] = session;
         }
       }
 
-      setState(() => _sessions = grouped.values.toList());
+      setState(() => _sessions = appMap.values.toList());
     } catch (e) {
       print('Error loading sessions: $e');
     }
@@ -214,7 +205,7 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
       return _buildPermissionScreen();
     }
 
-    // Hitung total durasi dan jumlah aplikasi unik
+    // --- Hitung total durasi dan jumlah aplikasi unik ---
     int totalMinutes = 0;
     Set<String> uniqueApps = {};
     for (var s in _sessions) {
@@ -222,7 +213,7 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
       uniqueApps.add(s.appName);
     }
 
-    // Kelompokkan data berdasarkan tanggal
+    // --- Kelompokkan data berdasarkan tanggal ---
     Map<String, List<AppSessionLog>> groupedSessions = {};
     for (var session in _sessions) {
       String dateKey = _formatDate(session.openTime);
@@ -236,7 +227,7 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
             _buildHeader(),
             const SizedBox(height: 16),
 
-            // Filter Chips
+            // --- Filter Chips ---
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Row(
@@ -250,7 +241,7 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
 
             const SizedBox(height: 16),
 
-            //Total waktu & jumlah aplikasi
+            // --- Summary Card (Total waktu & jumlah aplikasi) ---
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Container(
@@ -294,7 +285,7 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
 
             const SizedBox(height: 16),
 
-            //List aktivitas
+            // --- List aktivitas ---
             Expanded(
               child: _sessions.isEmpty
                   ? _buildEmptyState()
@@ -302,8 +293,9 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       itemCount: _sessions.length,
                       itemBuilder: (context, index) {
-                        final session = _sessions[index];
+                        var session = _sessions[index];
                         return Card(
+                          color: Colors.white,
                           margin: const EdgeInsets.only(bottom: 12),
                           elevation: 2,
                           shape: RoundedRectangleBorder(
