@@ -1,9 +1,17 @@
 import 'package:bg_servis/app_logger_screen.dart';
+import 'package:bg_servis/overlay_entrypoint.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
     FlutterLocalNotificationsPlugin();
+
+// Entry point untuk overlay - HARUS ada decorator ini
+@pragma("vm:entry-point")
+void overlayMain() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const OverlayApp());
+}
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();

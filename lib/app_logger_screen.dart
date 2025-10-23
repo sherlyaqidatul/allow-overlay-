@@ -88,8 +88,7 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
         sessions = await AppSessionDatabase.instance.getAllSessions(limit: 100);
       }
 
-      // Cache app info & hitung total durasi per aplikasi
-      final Map<String, AppSessionLog> appMap = {};
+      // Cache app info
       for (var session in sessions) {
         if (!_appCache.containsKey(session.packageName)) {
           try {
@@ -100,27 +99,37 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
             _appCache[session.packageName] = app;
           } catch (e) {
             _appCache[session.packageName] = null;
+            print('Failed to get app info for ${session.packageName}: $e');
           }
-        }
-
-        if (appMap.containsKey(session.packageName)) {
-          appMap[session.packageName] = AppSessionLog(
-            id: session.id,
-            packageName: session.packageName,
-            appName: session.appName,
-            openTime: appMap[session.packageName]!.openTime,
-            closeTime:
-                session.closeTime ?? appMap[session.packageName]!.closeTime,
-            durationMinutes:
-                appMap[session.packageName]!.durationMinutes +
-                session.durationMinutes,
-          );
-        } else {
-          appMap[session.packageName] = session;
         }
       }
 
-      setState(() => _sessions = appMap.values.toList());
+      // 🔥 Gabungkan durasi berdasarkan packageName
+      final Map<String, AppSessionLog> grouped = {};
+      for (var session in sessions) {
+        if (grouped.containsKey(session.packageName)) {
+          final existing = grouped[session.packageName]!;
+          grouped[session.packageName] = AppSessionLog(
+            id: existing.id,
+            packageName: existing.packageName,
+            appName: existing.appName,
+            openTime: existing.openTime,
+            closeTime: session.closeTime ?? existing.closeTime,
+            durationMinutes: existing.durationMinutes + session.durationMinutes,
+          );
+        } else {
+          grouped[session.packageName] = AppSessionLog(
+            id: session.id,
+            packageName: session.packageName,
+            appName: session.appName,
+            openTime: session.openTime,
+            closeTime: session.closeTime,
+            durationMinutes: session.durationMinutes,
+          );
+        }
+      }
+
+      setState(() => _sessions = grouped.values.toList());
     } catch (e) {
       print('Error loading sessions: $e');
     }
@@ -291,61 +300,14 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
                   ? _buildEmptyState()
                   : ListView.builder(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
-                      itemCount: _sessions.length,
-                      itemBuilder: (context, index) {
-                        var session = _sessions[index];
-                        return Card(
-                          color: Colors.white,
-                          margin: const EdgeInsets.only(bottom: 12),
-                          elevation: 2,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(15),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(16.0),
-                            child: Row(
-                              children: [
-                                buildAppIcon(
-                                  _appCache[session.packageName],
-                                  _getAppColor(index),
-                                ),
-                                const SizedBox(width: 16),
-                                Expanded(
-                                  child: Text(
-                                    _appCache[session.packageName]?.name ??
-                                        session.appName,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 16,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: _getAppColor(
-                                      index,
-                                    ).withAlpha((255 * 0.1).round()),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Text(
-                                    '${session.durationMinutes} min',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: _getAppColor(index),
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                      itemCount: groupedSessions.length,
+                      itemBuilder: (context, groupIndex) {
+                        String dateKey = groupedSessions.keys.elementAt(
+                          groupIndex,
                         );
+                        List<AppSessionLog> sessions =
+                            groupedSessions[dateKey]!;
+                        return _buildSessionGroup(dateKey, sessions);
                       },
                     ),
             ),
@@ -503,97 +465,172 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
     );
   }
 
-  Widget _buildSessionGroup(
-    String dateKey,
-    List<AppSessionLog> sessions,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Text(
-          dateKey,
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-            color: Colors.grey,
+  Widget _buildSessionGroup(String dateKey, List<AppSessionLog> sessions) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              dateKey,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: Colors.grey,
+              ),
+            ),
           ),
-        ),
-      ),
-      ...sessions.map((session) {
-        int index = _sessions.indexOf(session);
-        return Card(
-          margin: const EdgeInsets.only(bottom: 12),
-          elevation: 2,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(15),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: Row(
-              children: [
-                buildAppIcon(
-                  _appCache[session.packageName],
-                  _getAppColor(index),
+          ...sessions.map((session) {
+            int index = sessions.indexOf(session); // ✅ FIXED index
+            return Card(
+              color: Colors.white,
+              margin: const EdgeInsets.only(bottom: 12),
+              elevation: 2,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(15),
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(15),
+                onTap: () => _showAppDetail(
+                  // ✅ pakai context langsung
+                  context,
+                  session.packageName,
+                  session.appName,
                 ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                child: Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: Row(
                     children: [
-                      Text(
-                        _appCache[session.packageName]?.name ?? session.appName,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      buildAppIcon(
+                        _appCache[session.packageName],
+                        _getAppColor(index),
                       ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.access_time,
-                            size: 14,
-                            color: Colors.grey.shade600,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            '${_formatTime(session.openTime)} - ${session.closeTime != null ? _formatTime(session.closeTime!) : "..."}',
-                            style: TextStyle(
-                              color: Colors.grey.shade600,
-                              fontSize: 13,
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _appCache[session.packageName]?.name ??
+                                  session.appName,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
+                            const SizedBox(height: 4),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _getAppColor(
+                            index,
+                          ).withAlpha((255 * 0.1).round()),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          '${session.durationMinutes} min',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: _getAppColor(index),
+                            fontSize: 14,
                           ),
-                        ],
+                        ),
                       ),
                     ],
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
+              ),
+            );
+          }).toList(),
+        ],
+      );
+
+  void _showAppDetail(
+    BuildContext context,
+    String packageName,
+    String appName,
+  ) async {
+    List<AppSessionLog> allSessions;
+    if (_selectedFilter == 'today') {
+      allSessions = await AppSessionDatabase.instance.getTodaySessions();
+    } else {
+      allSessions = await AppSessionDatabase.instance.getAllSessions(
+        limit: 100,
+      );
+    }
+
+    final sessions = allSessions
+        .where((s) => s.packageName == packageName)
+        .toList();
+    if (sessions.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Belum ada data detail untuk $appName")),
+      );
+      return;
+    }
+    sessions.sort((a, b) => a.openTime.compareTo(b.openTime));
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        final height = MediaQuery.of(sheetContext).size.height * 0.6;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  appName,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
                   ),
-                  decoration: BoxDecoration(
-                    color: _getAppColor(index).withAlpha((255 * 0.1).round()),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    '${session.durationMinutes} min',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: _getAppColor(index),
-                      fontSize: 14,
-                    ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  "${sessions.length} sesi penggunaan",
+                  style: const TextStyle(color: Colors.grey),
+                ),
+                const Divider(),
+                SizedBox(
+                  height: height,
+                  child: ListView.separated(
+                    itemCount: sessions.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, i) {
+                      final s = sessions[i];
+                      return ListTile(
+                        leading: const Icon(
+                          Icons.access_time,
+                          color: Colors.blue,
+                        ),
+                        title: Text(
+                          "${_formatTime(s.openTime)} - ${s.closeTime != null ? _formatTime(s.closeTime!) : "..."}",
+                        ),
+                        subtitle: Text("${s.durationMinutes} menit"),
+                      );
+                    },
                   ),
                 ),
               ],
             ),
           ),
         );
-      }).toList(),
-    ],
-  );
+      },
+    );
+  }
 }

@@ -77,6 +77,17 @@ class AppSessionDatabase {
     return maps.map((map) => AppSessionLog.fromMap(map)).toList();
   }
 
+  Future<List<AppSessionLog>> getSessionsByPackage(String packageName) async {
+    final db = await database;
+    final result = await db.query(
+      'app_sessions', // ✅ sesuai dengan nama tabel di _createDB
+      where: 'packageName = ?',
+      whereArgs: [packageName],
+      orderBy: 'openTime DESC',
+    );
+    return result.map((e) => AppSessionLog.fromMap(e)).toList();
+  }
+
   //Menghapus Data Lama
   Future<void> cleanOldData() async {
     final db = await database;

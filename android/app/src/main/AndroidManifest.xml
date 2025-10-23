@@ -16,7 +16,9 @@
         android:label="bg_servis"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
-        
+        <meta-data
+            android:name="io.flutter.embedding.android.OverlayEntryPoint"
+            android:value="overlayMain" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
