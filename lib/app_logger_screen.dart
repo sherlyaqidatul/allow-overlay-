@@ -64,19 +64,17 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
     print('\n🔬 === OVERLAY DIAGNOSIS START ===\n');
 
     try {
-      // Test 1: Permission
       print('Test 1: Checking permission...');
       final hasPermission = await FlutterOverlayWindow.isPermissionGranted();
-      print('✅ Permission: $hasPermission');
+      print('Permission: $hasPermission');
 
       if (!hasPermission) {
-        print('❌ No permission - requesting...');
+        print('No permission - requesting...');
         final result = await FlutterOverlayWindow.requestPermission();
         print('Permission result: $result');
         return;
       }
 
-      // Test 2: Close existing
       print('\nTest 2: Closing existing overlay...');
       try {
         final wasActive = await FlutterOverlayWindow.isActive();
@@ -89,7 +87,6 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
         print('Close error (OK if not active): $e');
       }
 
-      // Test 3: Share data BEFORE showing
       print('\nTest 3: Sharing data...');
       final testData = {
         'appName': 'TEST APP',
@@ -99,23 +96,20 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
       };
 
       await FlutterOverlayWindow.shareData(testData);
-      print('✅ Data shared: $testData');
+      print('Data shared: $testData');
 
-      // Wait a bit
       await Future.delayed(const Duration(milliseconds: 300));
 
-      // Test 4: Show overlay with MINIMAL params
       print('\nTest 4: Showing overlay...');
       try {
         await FlutterOverlayWindow.showOverlay();
-        print('✅ showOverlay() completed without error');
+        print('showOverlay() completed without error');
       } catch (e, stack) {
-        print('❌ showOverlay() threw error: $e');
+        print('showOverlay() threw error: $e');
         print('Stack: $stack');
         return;
       }
 
-      // Test 5: Check if active (multiple attempts)
       print('\nTest 5: Checking if overlay became active...');
       bool becameActive = false;
 
@@ -128,7 +122,7 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
 
           if (isActive) {
             becameActive = true;
-            print('✅ Overlay is ACTIVE!');
+            print('Overlay is ACTIVE!');
             break;
           }
         } catch (e) {
@@ -137,27 +131,26 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
       }
 
       if (!becameActive) {
-        print('\n❌ OVERLAY NEVER BECAME ACTIVE');
+        print('\n OVERLAY NEVER BECAME ACTIVE');
         print('This means the overlay isolate is not starting.');
-        print('\nPossible causes:');
+        print('\n Possible causes:');
         print('1. Entry point not registered correctly');
         print('2. Crash in overlay isolate (check logcat)');
         print('3. Missing @pragma annotation');
         print('4. AndroidManifest.xml meta-data issue');
       } else {
-        print('\n✅ SUCCESS! Overlay is working!');
+        print('\n SUCCESS! Overlay is working!');
 
-        // Re-send data
         await Future.delayed(const Duration(milliseconds: 300));
         await FlutterOverlayWindow.shareData(testData);
-        print('✅ Data re-sent');
+        print('Data re-sent');
       }
     } catch (e, stack) {
-      print('\n💥 FATAL ERROR: $e');
+      print('\n FATAL ERROR: $e');
       print('Stack: $stack');
     }
 
-    print('\n🔬 === OVERLAY DIAGNOSIS END ===\n');
+    print('\n === OVERLAY DIAGNOSIS END ===\n');
   }
 
   Future<void> _showOverlayFromMainApp(
@@ -211,17 +204,16 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
         'timestamp': DateTime.now().millisecondsSinceEpoch.toString(),
       });
 
-      print('✅ Data terkirim ke overlay');
+      print(' Data terkirim ke overlay');
     } catch (e, stack) {
       print('Error showing overlay from main app: $e');
       print('Stack: $stack');
     }
   }
 
-  // FUNGSI TEST OVERLAY
   Future<void> _testOverlay() async {
     try {
-      print('🧪 === TESTING OVERLAY ===');
+      print(' === TESTING OVERLAY ===');
 
       final hasPermission = await FlutterOverlayWindow.isPermissionGranted();
       print('Permission: $hasPermission');
@@ -238,7 +230,6 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
         return;
       }
 
-      // Close existing overlay
       try {
         final isActive = await FlutterOverlayWindow.isActive();
         if (isActive) {
@@ -249,7 +240,6 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
         print('Error closing: $e');
       }
 
-      // Share data first
       print('Sharing test data...');
       await FlutterOverlayWindow.shareData({
         'appName': 'Test App',
@@ -258,11 +248,9 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
         'timestamp': DateTime.now().millisecondsSinceEpoch.toString(),
       });
 
-      // Show overlay
       print('Showing overlay...');
       await FlutterOverlayWindow.showOverlay(enableDrag: false);
 
-      // Verify
       await Future.delayed(const Duration(milliseconds: 1000));
 
       bool verified = false;
@@ -281,8 +269,8 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
           SnackBar(
             content: Text(
               verified
-                  ? '✅ Overlay berhasil ditampilkan!'
-                  : '❌ Overlay gagal ditampilkan',
+                  ? 'Overlay berhasil ditampilkan!'
+                  : 'Overlay gagal ditampilkan',
             ),
             backgroundColor: verified ? Colors.green : Colors.orange,
           ),
