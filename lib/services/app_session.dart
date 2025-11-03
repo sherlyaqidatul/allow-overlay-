@@ -8,21 +8,18 @@ class AppSessionDatabase {
 
   AppSessionDatabase._init();
 
-  //Getter Database
   Future<Database> get database async {
     if (_database != null) return _database!;
     _database = await _initDB('app_sessions.db');
     return _database!;
   }
 
-  //Inisialisasi Database
   Future<Database> _initDB(String filePath) async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
     return await openDatabase(path, version: 1, onCreate: _createDB);
   }
 
-  //Tabel Database
   Future _createDB(Database db, int version) async {
     await db.execute('''
       CREATE TABLE app_sessions (
@@ -39,13 +36,11 @@ class AppSessionDatabase {
     );
   }
 
-  //Menyimpan Data Session
   Future<int> insertSession(AppSessionLog session) async {
     final db = await database;
     return await db.insert('app_sessions', session.toMap());
   }
 
-  //Check Mendapatkan Hari ini Berapa Session
   Future<List<AppSessionLog>> getTodaySessions() async {
     final db = await database;
     final today = DateTime.now();
@@ -66,7 +61,6 @@ class AppSessionDatabase {
     return maps.map((map) => AppSessionLog.fromMap(map)).toList();
   }
 
-  //Mendapatkan Semua Session
   Future<List<AppSessionLog>> getAllSessions({int limit = 100}) async {
     final db = await database;
     final maps = await db.query(
@@ -80,7 +74,7 @@ class AppSessionDatabase {
   Future<List<AppSessionLog>> getSessionsByPackage(String packageName) async {
     final db = await database;
     final result = await db.query(
-      'app_sessions', // ✅ sesuai dengan nama tabel di _createDB
+      'app_sessions',
       where: 'packageName = ?',
       whereArgs: [packageName],
       orderBy: 'openTime DESC',
@@ -88,7 +82,6 @@ class AppSessionDatabase {
     return result.map((e) => AppSessionLog.fromMap(e)).toList();
   }
 
-  //Menghapus Data Lama
   Future<void> cleanOldData() async {
     final db = await database;
     final thirtyDaysAgo = DateTime.now()

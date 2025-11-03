@@ -1,22 +1,19 @@
 import 'package:bg_servis/app_logger_screen.dart';
-import 'package:bg_servis/overlay_entrypoint.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:bg_servis/overlay_entry_point.dart' as overlay;
 
 final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
     FlutterLocalNotificationsPlugin();
 
-// Entry point untuk overlay - HARUS ada decorator ini
 @pragma("vm:entry-point")
 void overlayMain() {
-  WidgetsFlutterBinding.ensureInitialized();
-  runApp(const OverlayApp());
+  overlay.overlayMain();
 }
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  //Android Initialization
   const AndroidInitializationSettings initializationSettingsAndroid =
       AndroidInitializationSettings('@mipmap/ic_launcher');
 
@@ -27,16 +24,13 @@ void main() async {
         requestSoundPermission: true,
       );
 
-  //Gabungkan Android + iOS
   final InitializationSettings initializationSettings = InitializationSettings(
     android: initializationSettingsAndroid,
     iOS: initializationSettingsIOS,
   );
 
-  //Inisialisasi Plugin
   await flutterLocalNotificationsPlugin.initialize(
     initializationSettings,
-    // kalau mau handle event ketika notifikasi di-tap
     onDidReceiveNotificationResponse: (NotificationResponse response) async {
       debugPrint("Notification tapped: ${response.payload}");
     },

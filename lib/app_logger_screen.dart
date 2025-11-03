@@ -5,6 +5,7 @@ import 'package:bg_servis/services/app_monitoring.dart';
 import 'package:bg_servis/services/app_session.dart';
 import 'package:bg_servis/utils/icon.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'package:usage_stats/usage_stats.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:installed_apps/installed_apps.dart';
@@ -23,7 +24,6 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
   List<AppSessionLog> _sessions = [];
   bool _isLoading = true;
   bool _permissionGranted = false;
-  bool _overlayPermissionGranted = false;
   String _selectedFilter = 'today';
   final Map<String, AppInfo?> _appCache = {};
 
@@ -31,28 +31,364 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
   void initState() {
     super.initState();
     _checkPermissions();
+    _listenToServiceCommands();
+  }
+
+  @override
+  void dispose() {
+    super.dispose();
+  }
+
+  void _listenToServiceCommands() {
+    final service = FlutterBackgroundService();
+
+    service.on('showOverlay').listen((event) async {
+      if (event != null && event is Map) {
+        try {
+          final appName = event['appName'] as String;
+          final minutes = event['minutes'] as int;
+          final packageName = event['packageName'] as String;
+
+          print('Main app received showOverlay command');
+          print('App: $appName, Minutes: $minutes');
+
+          await _showOverlayFromMainApp(appName, minutes, packageName);
+        } catch (e) {
+          print('Error handling showOverlay command: $e');
+        }
+      }
+    });
+  }
+
+  Future<void> _testOverlayDiagnosis() async {
+    print('\n🔬 === OVERLAY DIAGNOSIS START ===\n');
+
+    try {
+      // Test 1: Permission
+      print('Test 1: Checking permission...');
+      final hasPermission = await FlutterOverlayWindow.isPermissionGranted();
+      print('✅ Permission: $hasPermission');
+
+      if (!hasPermission) {
+        print('❌ No permission - requesting...');
+        final result = await FlutterOverlayWindow.requestPermission();
+        print('Permission result: $result');
+        return;
+      }
+
+      // Test 2: Close existing
+      print('\nTest 2: Closing existing overlay...');
+      try {
+        final wasActive = await FlutterOverlayWindow.isActive();
+        print('Was active: $wasActive');
+        if (wasActive) {
+          await FlutterOverlayWindow.closeOverlay();
+          await Future.delayed(const Duration(milliseconds: 500));
+        }
+      } catch (e) {
+        print('Close error (OK if not active): $e');
+      }
+
+      // Test 3: Share data BEFORE showing
+      print('\nTest 3: Sharing data...');
+      final testData = {
+        'appName': 'TEST APP',
+        'minutes': 99,
+        'packageName': 'com.test',
+        'timestamp': DateTime.now().millisecondsSinceEpoch,
+      };
+
+      await FlutterOverlayWindow.shareData(testData);
+      print('✅ Data shared: $testData');
+
+      // Wait a bit
+      await Future.delayed(const Duration(milliseconds: 300));
+
+      // Test 4: Show overlay with MINIMAL params
+      print('\nTest 4: Showing overlay...');
+      try {
+        await FlutterOverlayWindow.showOverlay();
+        print('✅ showOverlay() completed without error');
+      } catch (e, stack) {
+        print('❌ showOverlay() threw error: $e');
+        print('Stack: $stack');
+        return;
+      }
+
+      // Test 5: Check if active (multiple attempts)
+      print('\nTest 5: Checking if overlay became active...');
+      bool becameActive = false;
+
+      for (int i = 1; i <= 15; i++) {
+        await Future.delayed(const Duration(milliseconds: 500));
+
+        try {
+          final isActive = await FlutterOverlayWindow.isActive();
+          print('Attempt $i/15: isActive = $isActive');
+
+          if (isActive) {
+            becameActive = true;
+            print('✅ Overlay is ACTIVE!');
+            break;
+          }
+        } catch (e) {
+          print('Attempt $i/15: Error checking - $e');
+        }
+      }
+
+      if (!becameActive) {
+        print('\n❌ OVERLAY NEVER BECAME ACTIVE');
+        print('This means the overlay isolate is not starting.');
+        print('\nPossible causes:');
+        print('1. Entry point not registered correctly');
+        print('2. Crash in overlay isolate (check logcat)');
+        print('3. Missing @pragma annotation');
+        print('4. AndroidManifest.xml meta-data issue');
+      } else {
+        print('\n✅ SUCCESS! Overlay is working!');
+
+        // Re-send data
+        await Future.delayed(const Duration(milliseconds: 300));
+        await FlutterOverlayWindow.shareData(testData);
+        print('✅ Data re-sent');
+      }
+    } catch (e, stack) {
+      print('\n💥 FATAL ERROR: $e');
+      print('Stack: $stack');
+    }
+
+    print('\n🔬 === OVERLAY DIAGNOSIS END ===\n');
+  }
+
+  Future<void> _showOverlayFromMainApp(
+    String appName,
+    int minutes,
+    String packageName,
+  ) async {
+    try {
+      print('Showing overlay from main app...');
+
+      final hasPermission = await FlutterOverlayWindow.isPermissionGranted();
+      if (!hasPermission) {
+        print('No overlay permission');
+        return;
+      }
+
+      try {
+        final isActive = await FlutterOverlayWindow.isActive();
+        if (isActive) {
+          await FlutterOverlayWindow.closeOverlay();
+          await Future.delayed(const Duration(milliseconds: 300));
+        }
+      } catch (e) {
+        print('Error closing existing overlay: $e');
+      }
+
+      await FlutterOverlayWindow.showOverlay(
+        enableDrag: false,
+        alignment: OverlayAlignment.center,
+      );
+      print('showOverlay dipanggil');
+
+      bool active = false;
+      for (int i = 0; i < 5; i++) {
+        await Future.delayed(const Duration(milliseconds: 400));
+        active = await FlutterOverlayWindow.isActive();
+        if (active) break;
+      }
+
+      if (!active) {
+        print(' Overlay gagal aktif');
+        return;
+      }
+
+      print('Overlay aktif, mengirim data...');
+
+      await FlutterOverlayWindow.shareData({
+        'appName': appName,
+        'minutes': minutes.toString(),
+        'packageName': packageName,
+        'timestamp': DateTime.now().millisecondsSinceEpoch.toString(),
+      });
+
+      print('✅ Data terkirim ke overlay');
+    } catch (e, stack) {
+      print('Error showing overlay from main app: $e');
+      print('Stack: $stack');
+    }
+  }
+
+  // FUNGSI TEST OVERLAY
+  Future<void> _testOverlay() async {
+    try {
+      print('🧪 === TESTING OVERLAY ===');
+
+      final hasPermission = await FlutterOverlayWindow.isPermissionGranted();
+      print('Permission: $hasPermission');
+
+      if (!hasPermission) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Overlay permission belum diberikan!'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+        return;
+      }
+
+      // Close existing overlay
+      try {
+        final isActive = await FlutterOverlayWindow.isActive();
+        if (isActive) {
+          await FlutterOverlayWindow.closeOverlay();
+          await Future.delayed(const Duration(milliseconds: 500));
+        }
+      } catch (e) {
+        print('Error closing: $e');
+      }
+
+      // Share data first
+      print('Sharing test data...');
+      await FlutterOverlayWindow.shareData({
+        'appName': 'Test App',
+        'minutes': '5',
+        'packageName': 'com.test.app',
+        'timestamp': DateTime.now().millisecondsSinceEpoch.toString(),
+      });
+
+      // Show overlay
+      print('Showing overlay...');
+      await FlutterOverlayWindow.showOverlay(enableDrag: false);
+
+      // Verify
+      await Future.delayed(const Duration(milliseconds: 1000));
+
+      bool verified = false;
+      for (int i = 1; i <= 3; i++) {
+        final isActive = await FlutterOverlayWindow.isActive();
+        print('Check $i: isActive = $isActive');
+        if (isActive) {
+          verified = true;
+          break;
+        }
+        await Future.delayed(const Duration(milliseconds: 500));
+      }
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              verified
+                  ? '✅ Overlay berhasil ditampilkan!'
+                  : '❌ Overlay gagal ditampilkan',
+            ),
+            backgroundColor: verified ? Colors.green : Colors.orange,
+          ),
+        );
+      }
+
+      print('Test result: ${verified ? "SUCCESS" : "FAILED"}');
+    } catch (e, stack) {
+      print('Test error: $e');
+      print('Stack: $stack');
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
   }
 
   Future<void> _checkPermissions() async {
     setState(() => _isLoading = true);
 
     if (Platform.isAndroid) {
-      _permissionGranted = await UsageStats.checkUsagePermission() ?? false;
-      _overlayPermissionGranted =
-          await AppMonitoringService.checkOverlayPermission();
-
-      if (_permissionGranted && _overlayPermissionGranted) {
-        await AppMonitoringService.initializeService();
-        final service = FlutterBackgroundService();
-        service.startService();
-        await _loadSessions();
+      bool usageGranted = await UsageStats.checkUsagePermission() ?? false;
+      if (!usageGranted) {
+        print('Usage permission not granted. Requesting...');
+        if (mounted) {
+          await showDialog(
+            context: context,
+            builder: (_) => AlertDialog(
+              title: const Text('Izin Diperlukan'),
+              content: const Text(
+                'Aplikasi memerlukan izin "Usage Access" untuk memantau aktivitas aplikasi. '
+                'Silakan aktifkan izin ini di pengaturan.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () async {
+                    Navigator.pop(context);
+                    await UsageStats.grantUsagePermission();
+                    await Future.delayed(const Duration(seconds: 2));
+                    _checkPermissions();
+                  },
+                  child: const Text('Buka Pengaturan'),
+                ),
+              ],
+            ),
+          );
+        }
+        setState(() => _isLoading = false);
+        return;
       }
-    } else if (Platform.isIOS) {
-      _permissionGranted = true;
-      _overlayPermissionGranted = true;
-    }
 
-    setState(() => _isLoading = false);
+      bool overlayGranted =
+          await AppMonitoringService.checkAndCacheOverlayPermission();
+
+      if (!overlayGranted) {
+        print('Overlay permission not granted. Requesting...');
+        if (mounted) {
+          await showDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => AlertDialog(
+              title: const Text('Izin Tampilan Diperlukan'),
+              content: const Text(
+                'Aplikasi memerlukan izin "Display over other apps" '
+                'agar dapat menampilkan pengingat di atas aplikasi lain.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () async {
+                    Navigator.pop(context);
+                    await AppMonitoringService.requestOverlayPermission();
+                    await Future.delayed(const Duration(seconds: 2));
+                    _checkPermissions();
+                  },
+                  child: const Text('Buka Pengaturan'),
+                ),
+              ],
+            ),
+          );
+        }
+        setState(() => _isLoading = false);
+        return;
+      }
+      if (Platform.isAndroid) {
+        const intent = AndroidIntent(
+          action: 'android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
+          data: 'package:com.example.bg_servis',
+        );
+        await intent.launch();
+      }
+      print('Semua izin diberikan, memulai service...');
+      await AppMonitoringService.initializeService();
+
+      final service = FlutterBackgroundService();
+      service.startService();
+
+      setState(() {
+        _permissionGranted = true;
+      });
+
+      await _loadSessions();
+
+      setState(() => _isLoading = false);
+    }
   }
 
   Future<void> _openUsageSettings() async {
@@ -64,21 +400,11 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
     } else if (Platform.isIOS) {
       await AppSettings.openAppSettings();
     }
+
     await Future.delayed(const Duration(seconds: 2));
     _checkPermissions();
   }
 
-  Future<void> _requestOverlayPermission() async {
-    if (Platform.isAndroid) {
-      bool? granted = await AppMonitoringService.requestOverlayPermission();
-      setState(() => _overlayPermissionGranted = granted);
-      if (granted) {
-        _checkPermissions();
-      }
-    }
-  }
-
-  // load session dari database
   Future<void> _loadSessions() async {
     try {
       List<AppSessionLog> sessions;
@@ -88,7 +414,6 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
         sessions = await AppSessionDatabase.instance.getAllSessions(limit: 100);
       }
 
-      // Cache app info
       for (var session in sessions) {
         if (!_appCache.containsKey(session.packageName)) {
           try {
@@ -104,7 +429,6 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
         }
       }
 
-      // 🔥 Gabungkan durasi berdasarkan packageName
       final Map<String, AppSessionLog> grouped = {};
       for (var session in sessions) {
         if (grouped.containsKey(session.packageName)) {
@@ -210,11 +534,10 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
       );
     }
 
-    if (!_permissionGranted || !_overlayPermissionGranted) {
+    if (!_permissionGranted) {
       return _buildPermissionScreen();
     }
 
-    // --- Hitung total durasi dan jumlah aplikasi unik ---
     int totalMinutes = 0;
     Set<String> uniqueApps = {};
     for (var s in _sessions) {
@@ -222,7 +545,6 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
       uniqueApps.add(s.appName);
     }
 
-    // --- Kelompokkan data berdasarkan tanggal ---
     Map<String, List<AppSessionLog>> groupedSessions = {};
     for (var session in _sessions) {
       String dateKey = _formatDate(session.openTime);
@@ -235,22 +557,22 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
           children: [
             _buildHeader(),
             const SizedBox(height: 16),
-
-            // --- Filter Chips ---
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  _buildFilterChip('Hari Ini', 'today'),
-                  const SizedBox(width: 8),
-                  _buildFilterChip('Semua', 'all'),
+                  Row(
+                    children: [
+                      _buildFilterChip('Hari Ini', 'today'),
+                      const SizedBox(width: 8),
+                      _buildFilterChip('Semua', 'all'),
+                    ],
+                  ),
                 ],
               ),
             ),
-
             const SizedBox(height: 16),
-
-            // --- Summary Card (Total waktu & jumlah aplikasi) ---
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Container(
@@ -291,10 +613,7 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
                 ),
               ),
             ),
-
             const SizedBox(height: 16),
-
-            // --- List aktivitas ---
             Expanded(
               child: _sessions.isEmpty
                   ? _buildEmptyState()
@@ -312,6 +631,15 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
                     ),
             ),
           ],
+        ),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _testOverlayDiagnosis,
+        backgroundColor: Colors.black,
+        icon: const Icon(Icons.bug_report, color: Colors.white),
+        label: const Text(
+          'Test Overlay',
+          style: TextStyle(color: Colors.white),
         ),
       ),
     );
@@ -342,7 +670,6 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
     ),
   );
 
-  //Tampilan layar izin iOS/Android
   Widget _buildPermissionScreen() {
     return Scaffold(
       body: Center(
@@ -372,49 +699,26 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  if (!_permissionGranted) ...[
-                    Text(
-                      Platform.isIOS
-                          ? 'Aplikasi perlu izin tertentu. Silakan aktifkan di Settings > App Permissions.'
-                          : 'Aplikasi perlu akses Usage Stats untuk mencatat aplikasi yang Anda buka.',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 16),
-                    ),
-                    const SizedBox(height: 16),
-                    ElevatedButton.icon(
-                      onPressed: _openUsageSettings,
-                      icon: const Icon(Icons.settings),
-                      label: const Text('Buka Usage Settings'),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 32,
-                          vertical: 16,
-                        ),
-                        textStyle: const TextStyle(fontSize: 16),
+                  Text(
+                    Platform.isIOS
+                        ? 'Aplikasi perlu izin tertentu. Silakan aktifkan di Settings > App Permissions.'
+                        : 'Aplikasi perlu akses Usage Stats untuk mencatat aplikasi yang Anda buka.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 16),
+                  ),
+                  const SizedBox(height: 24),
+                  ElevatedButton.icon(
+                    onPressed: _openUsageSettings,
+                    icon: const Icon(Icons.settings),
+                    label: const Text('Buka Settings'),
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 32,
+                        vertical: 16,
                       ),
+                      textStyle: const TextStyle(fontSize: 16),
                     ),
-                  ],
-                  if (_permissionGranted && !_overlayPermissionGranted) ...[
-                    Text(
-                      'Aplikasi perlu izin "Display over other apps" untuk mendeteksi aplikasi yang berjalan di background secara real-time.',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 16),
-                    ),
-                    const SizedBox(height: 16),
-                    ElevatedButton.icon(
-                      onPressed: _requestOverlayPermission,
-                      icon: const Icon(Icons.layers),
-                      label: const Text('Aktifkan Overlay Permission'),
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 32,
-                          vertical: 16,
-                        ),
-                        textStyle: const TextStyle(fontSize: 16),
-                        backgroundColor: Colors.orange,
-                      ),
-                    ),
-                  ],
+                  ),
                 ],
               ),
             ),
@@ -465,93 +769,109 @@ class _AppLoggerScreenState extends State<AppLoggerScreen> {
     );
   }
 
-  Widget _buildSessionGroup(String dateKey, List<AppSessionLog> sessions) =>
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Text(
-              dateKey,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: Colors.grey,
-              ),
-            ),
+  Widget _buildSessionGroup(
+    String dateKey,
+    List<AppSessionLog> sessions,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Text(
+          dateKey,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: Colors.grey,
           ),
-          ...sessions.map((session) {
-            int index = sessions.indexOf(session); // ✅ FIXED index
-            return Card(
-              color: Colors.white,
-              margin: const EdgeInsets.only(bottom: 12),
-              elevation: 2,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(15),
-              ),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(15),
-                onTap: () => _showAppDetail(
-                  // ✅ pakai context langsung
-                  context,
-                  session.packageName,
-                  session.appName,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Row(
-                    children: [
-                      buildAppIcon(
-                        _appCache[session.packageName],
-                        _getAppColor(index),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _appCache[session.packageName]?.name ??
-                                  session.appName,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 4),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _getAppColor(
-                            index,
-                          ).withAlpha((255 * 0.1).round()),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          '${session.durationMinutes} min',
-                          style: TextStyle(
+        ),
+      ),
+      ...sessions.map((session) {
+        int index = sessions.indexOf(session);
+        return Card(
+          color: Colors.white,
+          margin: const EdgeInsets.only(bottom: 12),
+          elevation: 2,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(15),
+            onTap: () =>
+                _showAppDetail(context, session.packageName, session.appName),
+            child: Padding(
+              padding: const EdgeInsets.all(16.0),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  buildAppIcon(
+                    _appCache[session.packageName],
+                    _getAppColor(index),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _appCache[session.packageName]?.name ??
+                              session.appName,
+                          style: const TextStyle(
                             fontWeight: FontWeight.bold,
-                            color: _getAppColor(index),
+                            fontSize: 16,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${session.durationMinutes} menit',
+                          style: const TextStyle(
+                            color: Colors.grey,
                             fontSize: 14,
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    icon: const Icon(
+                      Icons.settings_outlined,
+                      color: Colors.black,
+                    ),
+                    tooltip: 'Buka app settings',
+                    onPressed: () async {
+                      try {
+                        final intent = AndroidIntent(
+                          action:
+                              'android.settings.APPLICATION_DETAILS_SETTINGS',
+                          data: 'package:${session.packageName}',
+                        );
+                        await intent.launch();
+                      } catch (e) {
+                        debugPrint('Gagal buka app settings: $e');
+
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Gagal membuka settings untuk ${session.appName}',
+                              ),
+                            ),
+                          );
+                        }
+                      }
+                    },
+                  ),
+                ],
               ),
-            );
-          }).toList(),
-        ],
-      );
+            ),
+          ),
+        );
+      }).toList(),
+    ],
+  );
 
   void _showAppDetail(
     BuildContext context,
